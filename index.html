@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#2457d6">
+<title>רישום עבודות</title>
+<style>
+  :root { font-family: Arial, sans-serif; color:#172033; background:#f3f5f9; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:18px; }
+  .wrap { max-width:900px; margin:0 auto; }
+  header, section { background:#fff; border-radius:14px; padding:18px; margin-bottom:15px; box-shadow:0 2px 12px #17203312; }
+  h1 { margin:0 0 8px; font-size:25px; }
+  h2 { font-size:19px; margin:0 0 14px; }
+  .muted { color:#667085; font-size:13px; line-height:1.5; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; }
+  label { display:block; font-weight:700; font-size:14px; margin-bottom:6px; }
+  input, select, button { font:inherit; font-size:16px; }
+  input, select { width:100%; padding:11px; border:1px solid #ccd3df; border-radius:9px; background:white; }
+  button { border:0; border-radius:9px; padding:11px 15px; cursor:pointer; font-weight:700; }
+  .primary { background:#2457d6; color:white; }
+  .secondary { background:#e9eefb; color:#193b8f; }
+  .danger { background:#feeceb; color:#a32620; }
+  .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:13px; }
+  .stats { display:flex; gap:10px; flex-wrap:wrap; margin:12px 0; }
+  .stat { background:#f1f4fa; padding:10px 14px; border-radius:10px; min-width:120px; }
+  .stat strong { display:block; font-size:22px; }
+  .day { border:1px solid #e2e7ef; border-radius:11px; margin:12px 0; overflow:hidden; }
+  .day h3 { margin:0; padding:11px 13px; background:#f5f7fb; font-size:16px; }
+  .record { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:11px 13px; border-top:1px solid #edf0f5; flex-wrap:wrap; }
+  .record-num { font-size:18px; font-weight:700; direction:ltr; unicode-bidi:embed; }
+  .record-meta { color:#667085; font-size:13px; margin-top:4px; }
+  .record-actions { display:flex; gap:7px; }
+  .record-actions button { padding:7px 10px; font-size:13px; }
+  .category-line { display:flex; gap:8px; margin:8px 0; align-items:center; }
+  .category-line input { flex:1; }
+  .warning { color:#9a3412; background:#fff7ed; border:1px solid #fed7aa; padding:11px; border-radius:9px; margin-top:12px; display:none; }
+  .empty { color:#667085; text-align:center; padding:22px; }
+  @media(max-width:520px){ body{padding:10px} header,section{padding:14px} }
+</style>
+</head>
+<body>
+<section id="gate" style="max-width:460px;margin:30px auto"><h2 id="gateTitle">כניסה מאובטחת</h2><form id="unlockForm"><label for="password">סיסמה אישית</label><input id="password" type="password" required autocomplete="current-password"><div id="confirmBox" hidden><label for="password2">אימות סיסמה</label><input id="password2" type="password" autocomplete="new-password"></div><div class="actions"><button class="primary" id="unlockButton">כניסה</button></div><p id="gateMessage" role="alert"></p></form><div class="actions"><button id="recover" class="secondary">שכחתי סיסמה</button><button id="restore" class="secondary">שחזור מגיבוי</button></div><button id="cloudRestore" class="secondary">שחזור מ-Google Drive</button><input type="file" id="backupFile" accept=".json" hidden></section><div class="wrap" id="app" hidden>
+<header>
+  <h1>רישום עבודות</h1><button id="lockButton" class="secondary">נעילה</button><button id="backup" class="secondary">גיבוי מוצפן</button><button id="recoverySetup" class="secondary">יצירת מפתח שחזור</button><p>גיבוי אוטומטי בזמן חיבור לענן. שמור גם גיבוי מוצפן נפרד ומפתח שחזור.</p><p id="saveStatus" role="status"></p><button id="cloudConnect" class="primary">חיבור לגיבוי Google Drive</button><button id="cloudNow" class="secondary">גבה עכשיו</button><p id="cloudStatus" role="status">הענן טרם חובר</p>
+  <div class="muted">גרסת ניסיון עם הצפנה מקומית. גיבוי ענן מוצפן לאחר חיבור. אין סנכרון בין מכשירים.</div>
+</header>
+
+<section>
+  <h2>הוספת רישום</h2>
+  <form id="recordForm">
+    <div class="grid">
+      <div>
+        <label for="itemNumber">מספר / קוד עבודה</label>
+        <input id="itemNumber" type="text" inputmode="numeric" autocomplete="off" placeholder="הקלד מספר או קוד" required>
+      </div>
+      <div>
+        <label for="category">קטגוריה</label>
+        <select id="category" required></select>
+      </div>
+      <div>
+        <label for="recordDate">תאריך</label>
+        <input id="recordDate" type="date" required>
+      </div>
+    </div>
+    <div class="actions">
+      <button class="primary" type="submit" id="saveButton">שמור רישום</button>
+      <button class="secondary" type="button" id="cancelEdit" hidden>ביטול עריכה</button>
+    </div>
+    <div class="warning" id="duplicateWarning" role="alert"></div>
+  </form>
+</section>
+
+<section>
+  <h2>סיכום חודשי</h2>
+  <div class="grid">
+    <div>
+      <label for="monthFilter">בחירת חודש</label>
+      <input id="monthFilter" type="month">
+    </div>
+  </div>
+  <div class="stats">
+    <div class="stat"><span class="muted">סה״כ רישומים</span><strong id="totalCount">0</strong></div>
+    <div class="stat"><span class="muted">מספר קטגוריות</span><strong id="categoryCount">0</strong></div>
+  </div>
+  <div id="categorySummary"></div>
+  <div class="actions">
+    <button class="primary" id="exportButton" type="button">ייצוא החודש לקובץ CSV (Excel)</button>
+  </div>
+  <p class="muted">הקובץ יכלול את כל הרישומים בחודש שנבחר ואת הסיכום לפי קטגוריה.</p>
+</section>
+
+<section>
+  <h2>ניהול קטגוריות</h2>
+  <div id="categoryList"></div>
+  <div class="grid" style="margin-top:12px">
+    <div><label for="newCategory">הוספת קטגוריה</label><input id="newCategory" type="text" placeholder="שם קטגוריה חדשה"></div>
+  </div>
+  <div class="actions"><button class="secondary" id="addCategory" type="button">הוסף קטגוריה</button></div>
+  <p class="muted">אפשר לשנות שם של קטגוריה. מחיקה תתאפשר רק אם אין רישומים שמשתמשים בה.</p>
+</section>
+
+<section>
+  <h2 id="recordsHeading">הרישומים בחודש הנבחר</h2>
+<label for="searchNumber">חיפוש מספר עבודה בכל החודשים</label>
+<input id="searchNumber" type="search" inputmode="numeric" placeholder="הקלד מספר מלא או חלק ממנו" autocomplete="off">
+<p class="muted" id="searchStatus" aria-live="polite"></p>
+  <div id="recordsList"></div>
+</section>
+</div>
+
+<script>
+(() => {
+  const STORAGE_KEY = 'worktrack_records_v1';
+  const CATEGORY_KEY = 'worktrack_categories_v1';
+  const defaultCategories = ['קטגוריה 1','קטגוריה 2','קטגוריה 3','קטגוריה 4','קטגוריה 5','קטגוריה 6','קטגוריה 7','קטגוריה 8','קטגוריה 9','קטגוריה 10'];
+  let records = [];
+  let categories = [];
+  let editingId = null;
+  let pendingDuplicate = null;
+
+  const $ = id => document.getElementById(id);
+  const today = new Date();
+  const localDate = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`;
+  $('recordDate').value = localDate;
+  $('monthFilter').value = localDate.slice(0,7);
+
+  function load(key, fallback) {
+    try {
+      const value = JSON.parse(localStorage.getItem(key));
+      return value ?? fallback;
+    } catch { return fallback; }
+  }
+  const vaultKey = 'worktrack_encrypted_v1';
+  let recovery = null, rawKey = null;
+  let key = null, salt = null, queue = Promise.resolve(), timer, lastActivity = 0, locking = false, failed = false;
+  const enc = new TextEncoder(), dec = new TextDecoder();
+  const pack = a => Array.from(new Uint8Array(a));
+  async function derive(password, salt) {
+    const base = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:600000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},true,['encrypt','decrypt']);
+  }
+  function persist() {
+    if (!key || locking) return Promise.resolve();
+    const snapshot = JSON.stringify({records,categories}), k = key, ss = pack(salt);
+    $('saveStatus').textContent = 'שומר...';
+    queue = queue.then(async () => {
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const data = await crypto.subtle.encrypt({name:'AES-GCM',iv},k,enc.encode(snapshot));
+      localStorage.setItem(vaultKey,JSON.stringify({version:1,salt:ss,iv:pack(iv),data:pack(data),recovery}));
+      failed = false; $('saveStatus').textContent = 'נשמר מוצפן'; scheduleCloud();
+    }).catch(() => {failed = true; $('saveStatus').textContent = 'השמירה נכשלה! אל תסגור את הדף.';});
+    return queue;
+  }
+  function gate() {
+    const exists = localStorage.getItem(vaultKey) !== null;
+    $('gateTitle').textContent = exists ? 'כניסה מאובטחת' : 'יצירת סיסמה אישית (לפחות 12 תווים)';
+    $('confirmBox').hidden = exists;
+    $('password2').required = !exists;
+    $('gate').hidden = false;
+  }
+  async function lock() {
+    if (!key || locking) return;
+    locking = true; clearTimeout(timer); $('app').hidden = true;
+    await queue;
+    if (failed) {locking=false; $('app').hidden=false; alert('השמירה נכשלה. נסה שוב לפני נעילה.'); persist(); activity(); return;}
+    key=null; rawKey=null; recovery=null; salt=null; records=[]; categories=[]; resetForm();
+    document.querySelectorAll('#app input').forEach(e=>{if(e.type==='text'||e.type==='search')e.value='';});
+    $('duplicateWarning').textContent=''; render(); $('gateMessage').textContent='האפליקציה נעולה'; gate(); locking=false;
+  }
+  function activity() {
+    if (!key || locking) return;
+    if (lastActivity && Date.now()-lastActivity>=300000) {lock(); return;}
+    lastActivity=Date.now(); clearTimeout(timer); timer=setTimeout(lock,300000);
+  }
+  for (const event of ['pointerdown','keydown','input','touchstart','scroll']) document.addEventListener(event,activity,{passive:true,capture:true});
+  document.addEventListener('visibilitychange',()=>{if(key && Date.now()-lastActivity>=300000)lock();});
+  $('lockButton').addEventListener('click',lock);
+  $('unlockForm').addEventListener('submit',async e=>{
+    e.preventDefault(); $('unlockButton').disabled=true;
+    try {
+      if (!crypto.subtle) throw Error('crypto');
+      const password=$('password').value, raw=localStorage.getItem(vaultKey);
+      if(raw!==null){
+        const v=JSON.parse(raw); salt=new Uint8Array(v.salt); const k=await derive(password,salt);
+        const plain=JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:new Uint8Array(v.iv)},k,new Uint8Array(v.data))));
+        records=plain.records; categories=plain.categories; key=k; recovery=v.recovery || null;
+      }else{
+        if(password.length<12 || password!==$('password2').value){$('gateMessage').textContent='יש לבחור לפחות 12 תווים ולהקליד סיסמה זהה פעמיים.';return;}
+        salt=crypto.getRandomValues(new Uint8Array(16)); key=await derive(password,salt);
+        records=load(STORAGE_KEY,[]); categories=load(CATEGORY_KEY,defaultCategories);
+        await persist(); if(failed){key=null;throw Error('save');}
+      }
+      localStorage.removeItem(STORAGE_KEY); localStorage.removeItem(CATEGORY_KEY);
+      $('gate').hidden=true; $('app').hidden=false; $('gateMessage').textContent=''; render(); lastActivity=0; activity();
+    }catch(err){key=null;records=[];categories=[];$('gateMessage').textContent='לא ניתן לפתוח או לשמור את הנתונים. בדוק את הסיסמה ואת תמיכת הדפדפן בהצפנה.';}
+    finally{$('password').value='';$('password2').value='';$('unlockButton').disabled=false;}
+  });
+
+  async function recoveryWrap(k) {
+    const secret=Array.from(crypto.getRandomValues(new Uint8Array(32)), b=>b.toString(16).padStart(2,'0')).join('');
+    const rs=crypto.getRandomValues(new Uint8Array(16)), iv=crypto.getRandomValues(new Uint8Array(12));
+    const rk=await derive(secret,rs);
+    const data=await crypto.subtle.encrypt({name:'AES-GCM',iv},rk,await crypto.subtle.exportKey('raw',k));
+    return {secret,wrapped:{salt:pack(rs),iv:pack(iv),data:pack(data)}};
+  }
+  $('recoverySetup').onclick=async()=>{
+    if(!key || locking)return;
+    if(recovery && !confirm('יצירת מפתח חדש תבטל את הקודם בגיבויים עתידיים. להמשיך?'))return;
+    try {const k=key, r=await recoveryWrap(k); if(key!==k || locking)return; recovery=r.wrapped; await persist(); if(failed)throw Error(); prompt('שמור את מפתח השחזור במקום בטוח. אל תשתף אותו:',r.secret); }catch{alert('יצירת מפתח השחזור נכשלה.');}
+  };
+  $('backup').onclick=async()=>{
+    await queue; if(!key || failed)return alert('לא ניתן לגבות לפני שמירה מוצלחת.');
+    const url=URL.createObjectURL(new Blob([localStorage.getItem(vaultKey)],{type:'application/json'}));
+    const a=document.createElement('a');a.href=url;a.download='worktrack-backup-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  };
+  async function decryptVault(v,secret,useRecovery){
+    let k;
+    if(useRecovery){const r=v.recovery;if(!r)throw Error();const rk=await derive(secret.trim(),new Uint8Array(r.salt));const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:new Uint8Array(r.iv)},rk,new Uint8Array(r.data));k=await crypto.subtle.importKey('raw',bytes,'AES-GCM',true,['encrypt','decrypt']);}
+    else k=await derive(secret,new Uint8Array(v.salt));
+    const p=JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:new Uint8Array(v.iv)},k,new Uint8Array(v.data))));
+    if(!Array.isArray(p.records)||!Array.isArray(p.categories))throw Error();return p;
+  }
+  $('recover').onclick=async()=>{
+    try{const v=JSON.parse(localStorage.getItem(vaultKey));if(!v?.recovery)return alert('לא הוגדר מפתח שחזור.');const secret=prompt('הזן מפתח שחזור');if(!secret)return;const p=await decryptVault(v,secret,true);const pw=prompt('בחר סיסמה חדשה, לפחות 12 תווים');if(!pw||pw.length<12||pw!==prompt('הקלד שוב את הסיסמה החדשה'))return alert('הסיסמה לא אושרה.');const ss=crypto.getRandomValues(new Uint8Array(16)),k=await derive(pw,ss),iv=crypto.getRandomValues(new Uint8Array(12)),r=await recoveryWrap(k);const data=await crypto.subtle.encrypt({name:'AES-GCM',iv},k,enc.encode(JSON.stringify(p)));localStorage.setItem(vaultKey,JSON.stringify({version:1,salt:pack(ss),iv:pack(iv),data:pack(data),recovery:r.wrapped}));prompt('שמור את מפתח השחזור החדש:',r.secret);gate();alert('הסיסמה שונתה. צור גיבוי חדש לאחר הכניסה.');}catch{alert('השחזור נכשל. הנתונים הקיימים לא הוחלפו.');}
+  };
+  $('restore').onclick=()=>$('backupFile').click();
+  $('backupFile').onchange=async e=>{
+    try{const f=e.target.files[0];if(!f)return;const v=JSON.parse(await f.text());const pw=prompt('הזן את הסיסמה של הגיבוי');if(!pw)return;await safeRestore(v,pw);}catch{alert('לא ניתן לאמת את הגיבוי. לא הוחלפו נתונים.');}finally{e.target.value='';}
+  };
+  function makeId() {
+    return (crypto && crypto.randomUUID) ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
+  }
+  function escapeText(value) {
+    return String(value).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+  }
+  function monthOf(date) { return String(date || '').slice(0,7); }
+  function formatDate(date) {
+    if (!date) return '';
+    const [y,m,d] = date.split('-');
+    return `${d}/${m}/${y}`;
+  }
+  function render() {
+    const selectedMonth = $('monthFilter').value;
+    const monthly = records.filter(r => monthOf(r.date) === selectedMonth)
+      .sort((a,b) => a.date.localeCompare(b.date) || (a.createdAt || '').localeCompare(b.createdAt || ''));
+    $('totalCount').textContent = monthly.length;
+    $('categoryCount').textContent = categories.length;
+
+    const counts = categories.map(c => ({name:c, count:monthly.filter(r => r.category === c).length}));
+    $('categorySummary').innerHTML = counts.map(c =>
+      `<div class="category-line"><input aria-label="קטגוריה" value="${escapeText(c.name)}" disabled><strong>${c.count}</strong></div>`
+    ).join('');
+
+    renderRecords();
+    $('category').innerHTML = categories.map(c => `<option value="${escapeText(c)}">${escapeText(c)}</option>`).join('');
+    $('categoryList').innerHTML = categories.map((c,i) => `
+      <div class="category-line">
+        <input data-category-index="${i}" value="${escapeText(c)}" aria-label="שם קטגוריה">
+        <button class="danger" type="button" data-category-delete="${i}">מחק</button>
+      </div>`).join('');
+  }
+  function renderRecords() {
+    const q = $('searchNumber').value.trim();
+    const visible = records.filter(r => q ? String(r.number).includes(q) : monthOf(r.date) === $('monthFilter').value);
+    $('recordsHeading').textContent = q ? 'תוצאות חיפוש בכל החודשים' : 'הרישומים בחודש הנבחר';
+    $('searchStatus').textContent = q ? `נמצאו ${visible.length} תוצאות` : '';
+    const grouped = {};
+    visible.forEach(r => (grouped[r.date] ||= []).push(r));
+    const dates = Object.keys(grouped).sort().reverse();
+    $('recordsList').innerHTML = dates.length ? dates.map(date => `
+      <div class="day"><h3>${formatDate(date)} · ${grouped[date].length} רישומים</h3>
+      ${grouped[date].map(r => `
+        <div class="record">
+          <div><div class="record-num">${escapeText(r.number)}</div><div class="record-meta">${escapeText(r.category)} · ${escapeText(r.time || '')}</div></div>
+          <div class="record-actions">
+            <button class="secondary" data-edit="${escapeText(r.id)}">עריכה</button>
+            <button class="danger" data-delete="${escapeText(r.id)}">מחיקה</button>
+          </div>
+        </div>`).join('')}
+      </div>`).join('') : `<div class="empty">${q ? 'לא נמצאו תוצאות' : 'אין עדיין רישומים בחודש הזה.'}</div>`;
+
+  }
+  $('searchNumber').addEventListener('input', renderRecords);
+  function findDuplicate(number, date, ignoreId) {
+    const month = monthOf(date);
+    return records.find(r => r.id !== ignoreId && r.number.trim() === number.trim() && monthOf(r.date) === month);
+  }
+  function resetForm() {
+    editingId = null;
+    $('recordForm').reset();
+    $('recordDate').value = localDate;
+    $('saveButton').textContent = 'שמור רישום';
+    $('cancelEdit').hidden = true;
+    $('duplicateWarning').style.display = 'none';
+    pendingDuplicate = null;
+  }
+  function saveRecord(force) {
+    const number = $('itemNumber').value.trim();
+    const category = $('category').value;
+    const date = $('recordDate').value;
+    if (!number || !category || !date) return;
+    const duplicate = findDuplicate(number, date, editingId);
+    if (duplicate && !force) {
+      pendingDuplicate = {number, category, date};
+      $('duplicateWarning').innerHTML =
+        `הקוד הזה כבר מופיע בחודש הנבחר: ${formatDate(duplicate.date)}, בקטגוריה "${escapeText(duplicate.category)}".<br>
+         <div class="actions"><button class="primary" type="button" id="saveAnyway">שמור בכל זאת</button><button class="secondary" type="button" id="cancelDuplicate">ביטול</button></div>`;
+      $('duplicateWarning').style.display = 'block';
+      $('saveAnyway').addEventListener('click', () => saveRecord(true), {once:true});
+      $('cancelDuplicate').addEventListener('click', () => { pendingDuplicate=null; $('duplicateWarning').style.display='none'; }, {once:true});
+      return;
+    }
+    const now = new Date();
+    const time = now.toLocaleTimeString('he-IL', {hour:'2-digit', minute:'2-digit'});
+    if (editingId) {
+      const index = records.findIndex(r => r.id === editingId);
+      if (index >= 0) records[index] = {...records[index], number, category, date, time, updatedAt:now.toISOString()};
+    } else {
+      records.push({id:makeId(), number, category, date, time, createdAt:now.toISOString()});
+    }
+    persist();
+    resetForm();
+    render();
+  }
+  $('recordForm').addEventListener('submit', e => { e.preventDefault(); saveRecord(false); });
+  $('cancelEdit').addEventListener('click', resetForm);
+  $('monthFilter').addEventListener('change', render);
+
+  $('recordsList').addEventListener('click', e => {
+    const editId = e.target.dataset.edit;
+    const deleteId = e.target.dataset.delete;
+    if (editId) {
+      const r = records.find(x => x.id === editId);
+      if (!r) return;
+      editingId = r.id;
+      $('itemNumber').value = r.number;
+      $('category').value = r.category;
+      $('recordDate').value = r.date;
+      $('saveButton').textContent = 'שמור שינויים';
+      $('cancelEdit').hidden = false;
+      $('duplicateWarning').style.display = 'none';
+      window.scrollTo({top:0, behavior:'smooth'});
+    }
+    if (deleteId && confirm('למחוק את הרישום הזה?')) {
+      records = records.filter(r => r.id !== deleteId);
+      persist(); render();
+      if (editingId === deleteId) resetForm();
+    }
+  });
+
+  $('addCategory').addEventListener('click', () => {
+    const name = $('newCategory').value.trim();
+    if (!name) return;
+    if (categories.some(c => c.toLowerCase() === name.toLowerCase())) { alert('הקטגוריה כבר קיימת.'); return; }
+    categories.push(name);
+    $('newCategory').value = '';
+    persist(); render();
+  });
+  $('categoryList').addEventListener('change', e => {
+    const i = Number(e.target.dataset.categoryIndex);
+    if (!Number.isInteger(i) || !categories[i]) return;
+    const newName = e.target.value.trim();
+    if (!newName) { alert('שם הקטגוריה לא יכול להיות ריק.'); render(); return; }
+    if (categories.some((c,j) => j !== i && c.toLowerCase() === newName.toLowerCase())) { alert('השם הזה כבר קיים.'); render(); return; }
+    const oldName = categories[i];
+    categories[i] = newName;
+    records = records.map(r => r.category === oldName ? {...r, category:newName} : r);
+    persist(); render();
+  });
+  $('categoryList').addEventListener('click', e => {
+    const i = Number(e.target.dataset.categoryDelete);
+    if (!Number.isInteger(i) || !categories[i]) return;
+    const name = categories[i];
+    if (records.some(r => r.category === name)) { alert('אי אפשר למחוק קטגוריה שיש בה רישומים.'); return; }
+    if (confirm(`למחוק את הקטגוריה "${name}"?`)) { categories.splice(i,1); persist(); render(); }
+  });
+
+  $('exportButton').addEventListener('click', () => {
+    const month = $('monthFilter').value;
+    const monthly = records.filter(r => monthOf(r.date) === month)
+      .sort((a,b) => a.date.localeCompare(b.date) || (a.createdAt || '').localeCompare(b.createdAt || ''));
+    const rows = [['תאריך','שעה','מספר / קוד','קטגוריה']];
+    monthly.forEach(r => rows.push([formatDate(r.date), r.time || '', r.number, r.category]));
+    rows.push([]);
+    rows.push(['סיכום לפי קטגוריה']);
+    rows.push(['קטגוריה','כמות']);
+    categories.forEach(c => rows.push([c, monthly.filter(r => r.category === c).length]));
+    rows.push(['סה״כ', monthly.length]);
+    const csv = '\uFEFF' + rows.map(row => row.map(v => `"${String(v ?? '').replace(/"/g,'""')}"`).join(',')).join('\r\n');
+    const blob = new Blob([csv], {type:'text/csv;charset=utf-8;'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = `work-records-${month || 'month'}.csv`;
+    document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+  });
+
+
+  const clientId='537222127266-2qcbest578r92ceqg00ctt30nfhtncmt.apps.googleusercontent.com';
+  let token=null, expires=0, cloudTimer, cloudBusy=false, cloudAgain=false, gisPromise, lastUploaded=null, restoring=false;
+  const deviceKey='worktrack_cloud_device_v1';
+  const status=t=>{$('cloudStatus').textContent=t;};
+  function gis(){
+    if(window.google?.accounts?.oauth2)return Promise.resolve();
+    if(!gisPromise)gisPromise=new Promise((resolve,reject)=>{
+      const script=document.createElement('script');script.src='https://accounts.google.com/gsi/client';script.onload=resolve;script.onerror=()=>{gisPromise=null;script.remove();reject(Error('network'));};document.head.append(script);
+    });return gisPromise;
+  }
+  async function connect(){
+    await gis();
+    return new Promise((resolve,reject)=>{
+      const c=google.accounts.oauth2.initTokenClient({client_id:clientId,scope:'https://www.googleapis.com/auth/drive.appdata',callback:r=>{if(r.error||!r.access_token)return reject(Error('authorization'));token=r.access_token;expires=Date.now()+Number(r.expires_in||3600)*1000-60000;resolve();},error_callback:reject});
+      c.requestAccessToken({prompt:''});
+    });
+  }
+  async function api(path,options={}){
+    if(!token||Date.now()>=expires)throw Error('auth');
+    const response=await fetch('https://www.googleapis.com/'+path,{...options,headers:{...options.headers,Authorization:'Bearer '+token}});
+    if(response.status===401){token=null;throw Error('auth');}if(!response.ok)throw Error('drive '+response.status);return response;
+  }
+  async function listBackups(){
+    let files=[],page='';do{const q=new URLSearchParams({spaces:'appDataFolder',q:"trashed = false and name contains 'worktrack-'",fields:'nextPageToken,files(id,name,modifiedTime)',pageSize:'100',orderBy:'modifiedTime desc'});if(page)q.set('pageToken',page);const r=await (await api('drive/v3/files?'+q)).json();files.push(...(r.files||[]));page=r.nextPageToken;}while(page);return files;
+  }
+  function scheduleCloud(){
+    status('נשמר מקומית — ממתין לגיבוי ענן');clearTimeout(cloudTimer);cloudTimer=setTimeout(uploadCloud,500);
+  }
+  async function uploadCloud(){
+    if(restoring)return;if(cloudBusy){cloudAgain=true;return;}if(!token||Date.now()>=expires){status('ממתין לגיבוי — יש להתחבר ל-Google');return;}if(!navigator.onLine){status('אין אינטרנט — ממתין לגיבוי');return;}
+    cloudBusy=true;try{
+      await queue;if(failed)throw Error('local');const raw=localStorage.getItem(vaultKey);if(!raw)return;
+      let device=localStorage.getItem(deviceKey);if(!device){device=makeId();localStorage.setItem(deviceKey,device);}
+      if(raw!==lastUploaded){
+      const name='worktrack-'+device+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'-'+makeId()+'.json';
+      status('מגבה לענן...');
+      const boundary='wt'+makeId();const body='--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify({name,parents:['appDataFolder']})+'\r\n--'+boundary+'\r\nContent-Type: application/json\r\n\r\n'+raw+'\r\n--'+boundary+'--\r\n';await api('upload/drive/v3/files?uploadType=multipart',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+boundary},body});lastUploaded=raw;
+      }
+      if(raw===localStorage.getItem(vaultKey))status('גיבוי ענן הצליח: '+new Date().toLocaleString('he-IL'));else cloudAgain=true;
+    }catch(e){status('גיבוי לא הושלם — הנתונים נשארו מקומית. נסה להתחבר או לגבות שוב.');}finally{cloudBusy=false;if(cloudAgain){cloudAgain=false;scheduleCloud();}}
+  }
+  $('cloudConnect').onclick=async()=>{try{await connect();await uploadCloud();}catch{status('החיבור ל-Google נכשל או בוטל.');}};
+  $('cloudNow').onclick=uploadCloud;
+  window.addEventListener('online',()=>{if(token)uploadCloud();});
+  async function safeRestore(v,pw){
+    const incoming=await decryptVault(v,pw,false);
+    const old=localStorage.getItem(vaultKey);
+    if(!old){if(!confirm('אין כספת מקומית. לשחזר את הגיבוי?'))return;localStorage.setItem(vaultKey,JSON.stringify(v));gate();alert('שוחזר. היכנס עם סיסמת הגיבוי.');return;}
+    const localPw=prompt('הזן את הסיסמה של הנתונים המקומיים');if(!localPw)return;
+    const lv=JSON.parse(old), local=await decryptVault(lv,localPw,false);
+    const merged=new Map(local.records.map(r=>[r.id,r]));
+    const conflicts=incoming.records.filter(r=>merged.has(r.id)&&JSON.stringify(merged.get(r.id))!==JSON.stringify(r));
+    const missing=incoming.records.filter(r=>!merged.has(r.id));
+    if(!confirm('רישומים מקומיים: '+local.records.length+' | רישומים נוספים בגיבוי: '+missing.length+' | הבדלים ברישומים קיימים: '+conflicts.length+'. רישומים מקומיים יישמרו ללא שינוי. לבחור רישומים נוספים?'))return;
+    for(const r of missing){if(confirm('להוסיף רישום '+r.number+' | '+r.date+' | '+r.category+'? ייתכן שנמחק בעבר.'))merged.set(r.id,r);}
+    const result={records:[...merged.values()],categories:[...new Set([...local.categories,...[...merged.values()].map(r=>r.category)])]};
+    if(result.records.length===local.records.length){alert('לא נוספו רישומים. הנתונים המקומיים נשארו ללא שינוי.');return;}
+    if(!confirm('להוסיף '+(result.records.length-local.records.length)+' רישומים? רישומים מקומיים לא יימחקו.'))return;
+    const k=await derive(localPw,new Uint8Array(lv.salt)),iv=crypto.getRandomValues(new Uint8Array(12));
+    const data=await crypto.subtle.encrypt({name:'AES-GCM',iv},k,enc.encode(JSON.stringify(result)));
+    if(localStorage.getItem(vaultKey)!==old)throw Error('changed');
+    localStorage.setItem('worktrack_before_restore_'+makeId(),old);
+    localStorage.setItem(vaultKey,JSON.stringify({...lv,iv:pack(iv),data:pack(data)}));
+    gate();alert('המיזוג הושלם. עותק מוצפן קודם נשמר במחשב. היכנס עם הסיסמה המקומית.');
+  }
+  $('cloudRestore').onclick=async()=>{
+    if(restoring||cloudBusy)return alert('המתן לסיום הפעולה הקודמת.');restoring=true;$('unlockButton').disabled=true;clearTimeout(cloudTimer);
+    try{if(!token||Date.now()>=expires)await connect();const files=await listBackups();if(!files.length)return alert('לא נמצאו גיבויים.');const choices=files.slice(0,20);const choice=prompt('בחר מספר גיבוי (עד 20 האחרונים):\n'+choices.map((f,i)=>(i+1)+'. '+new Date(f.modifiedTime).toLocaleString('he-IL')).join('\n'));if(!choice)return;const f=choices[Number(choice)-1];if(!f)return alert('בחירה לא תקינה');const v=await (await api('drive/v3/files/'+encodeURIComponent(f.id)+'?alt=media')).json();const pw=prompt('הזן את סיסמת הגיבוי');if(!pw)return;await safeRestore(v,pw);}catch{alert('השחזור לא הושלם. בדוק סיסמה וחיבור.');}finally{restoring=false;$('unlockButton').disabled=false;}
+  };
+
+  gate();
+})();
+</script>
+<script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(()=>console.warn("Offline setup failed"));</script>
+</body>
+</html>
