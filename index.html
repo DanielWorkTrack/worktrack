@@ -46,8 +46,8 @@
 <body>
 <section id="gate" style="max-width:460px;margin:30px auto"><h2 id="gateTitle">כניסה מאובטחת</h2><form id="unlockForm"><label for="password">סיסמה אישית</label><input id="password" type="password" required autocomplete="current-password"><div id="confirmBox" hidden><label for="password2">אימות סיסמה</label><input id="password2" type="password" autocomplete="new-password"></div><div class="actions"><button class="primary" id="unlockButton">כניסה</button></div><p id="gateMessage" role="alert"></p></form><div class="actions"><button id="recover" class="secondary">שכחתי סיסמה</button><button id="restore" class="secondary">שחזור מגיבוי</button></div><button id="cloudRestore" class="secondary">שחזור מ-Google Drive</button><input type="file" id="backupFile" accept=".json" hidden></section><div class="wrap" id="app" hidden>
 <header>
-  <h1>רישום עבודות</h1><button id="lockButton" class="secondary">נעילה</button><button id="backup" class="secondary">גיבוי מוצפן</button><button id="recoverySetup" class="secondary">יצירת מפתח שחזור</button><p>גיבוי אוטומטי בזמן חיבור לענן. שמור גם גיבוי מוצפן נפרד ומפתח שחזור.</p><p id="saveStatus" role="status"></p><button id="cloudConnect" class="primary">חיבור לגיבוי Google Drive</button><button id="cloudNow" class="secondary">גבה עכשיו</button><p id="cloudStatus" role="status">הענן טרם חובר</p>
-  <div class="muted">גרסת ניסיון עם הצפנה מקומית. גיבוי ענן מוצפן לאחר חיבור. אין סנכרון בין מכשירים.</div>
+  <h1>רישום עבודות</h1><button id="lockButton" class="secondary">נעילה</button><button id="backup" class="secondary">גיבוי מוצפן</button><button id="recoverySetup" class="secondary">יצירת מפתח שחזור</button><p>גיבוי אוטומטי בזמן חיבור לענן. שמור גם גיבוי מוצפן נפרד ומפתח שחזור.</p><p id="saveStatus" role="status"></p><button id="cloudConnect" class="primary">חיבור לגיבוי Google Drive</button><button id="cloudNow" class="secondary">סנכרן עכשיו</button><p id="cloudStatus" role="status">הענן טרם חובר</p>
+  <div class="muted">גרסת ניסיון עם הצפנה מקומית. גיבוי ענן מוצפן לאחר חיבור. גרסת ניסיון 2 — סנכרון מוצפן כאשר האפליקציה פתוחה ומחוברת. יש להתחבר מחדש כאשר ההרשאה פגה.</div>
 </header>
 
 <section>
@@ -137,6 +137,7 @@
   }
   const vaultKey = 'worktrack_encrypted_v1';
   let recovery = null, rawKey = null;
+  let syncState=null, revision=0, storedRaw=null;
   let key = null, salt = null, queue = Promise.resolve(), timer, lastActivity = 0, locking = false, failed = false;
   const enc = new TextEncoder(), dec = new TextDecoder();
   const pack = a => Array.from(new Uint8Array(a));
@@ -144,14 +145,25 @@
     const base = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']);
     return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:600000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},true,['encrypt','decrypt']);
   }
-  function persist() {
+  // Each entry is a versioned value or a permanent deletion marker.
+  const canonical = x => JSON.stringify(x);
+  function baseline(rs,cs){return {records:rs.map(r=>[r.id,0,'',r]),categories:cs.map(c=>[c,0,'',c])};}
+  function device(){let d=localStorage.getItem('worktrack_cloud_device_v1');if(!d){d=makeId();localStorage.setItem('worktrack_cloud_device_v1',d);}return d;}
+  function mergeEntries(a,b,permanent=true){const m=new Map();for(const e of [...a,...b]){const old=m.get(e[0]);if(!old || (permanent && e[3]===null && old[3]!==null) || ((!permanent || (e[3]===null)===(old[3]===null)) && (e[1]>old[1] || (e[1]===old[1] && (e[2]>old[2] || (e[2]===old[2] && canonical(e)>canonical(old)))))))m.set(e[0],e);}return [...m.values()].sort((x,y)=>x[0]<y[0]?-1:x[0]>y[0]?1:0);}
+  function mergeState(a,b){return {records:mergeEntries(a.records,b.records),categories:mergeEntries(a.categories,b.categories,false)};}
+  function materialize(st){const rs=st.records.filter(e=>e[3]!==null).map(e=>e[3]);return {records:rs,categories:[...new Set([...st.categories.filter(e=>e[3]!==null).map(e=>e[3]),...rs.map(r=>r.category)])]};}
+  function capture(){if(!syncState)syncState=baseline(records,categories);const n=1+Math.max(0,...syncState.records.map(e=>e[1]),...syncState.categories.map(e=>e[1]));const d=device();for(const [kind,values] of [['records',records],['categories',categories]]){const prev=new Map(syncState[kind].map(e=>[e[0],e]));const current=new Map(values.map(v=>[kind==='records'?v.id:v,v]));for(const [id,e] of prev)if(e[3]!==null&&!current.has(id))prev.set(id,[id,n,d,null]);for(const [id,v] of current){const e=prev.get(id);if(!e||canonical(e[3])!==canonical(v)){if(e?.[3]===null && kind==='records')throw Error('deleted id');prev.set(id,[id,n,d,v]);}}syncState[kind]=[...prev.values()].sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0);}}
+  function validState(st){if(!st||!Array.isArray(st.records)||!Array.isArray(st.categories))throw Error('state');for(const kind of ['records','categories']){const ids=new Set();for(const e of st[kind]){if(!Array.isArray(e)||e.length!==4||typeof e[0]!=='string'||ids.has(e[0])||!Number.isSafeInteger(e[1])||e[1]<0||typeof e[2]!=='string')throw Error('entry');ids.add(e[0]);if(e[3]!==null){if(kind==='categories'){if(e[3]!==e[0])throw Error('category');}else if(e[3].id!==e[0]||typeof e[3].number!=='string'||typeof e[3].category!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(e[3].date))throw Error('record');}}}return st;}
+  function persist(fromSync=false) {
     if (!key || locking) return Promise.resolve();
-    const snapshot = JSON.stringify({records,categories}), k = key, ss = pack(salt);
+    if(!fromSync)capture(); revision++;
+    const snapshot = JSON.stringify({records,categories,sync:syncState}), k = key, ss = pack(salt);
     $('saveStatus').textContent = 'שומר...';
     queue = queue.then(async () => {
       const iv = crypto.getRandomValues(new Uint8Array(12));
       const data = await crypto.subtle.encrypt({name:'AES-GCM',iv},k,enc.encode(snapshot));
-      localStorage.setItem(vaultKey,JSON.stringify({version:1,salt:ss,iv:pack(iv),data:pack(data),recovery}));
+      if(localStorage.getItem(vaultKey)!==storedRaw)throw Error("other tab");
+      const next=JSON.stringify({version:1,salt:ss,iv:pack(iv),data:pack(data),recovery});localStorage.setItem(vaultKey,next);storedRaw=next;
       failed = false; $('saveStatus').textContent = 'נשמר מוצפן'; scheduleCloud();
     }).catch(() => {failed = true; $('saveStatus').textContent = 'השמירה נכשלה! אל תסגור את הדף.';});
     return queue;
@@ -168,7 +180,7 @@
     locking = true; clearTimeout(timer); $('app').hidden = true;
     await queue;
     if (failed) {locking=false; $('app').hidden=false; alert('השמירה נכשלה. נסה שוב לפני נעילה.'); persist(); activity(); return;}
-    key=null; rawKey=null; recovery=null; salt=null; records=[]; categories=[]; resetForm();
+    key=null; rawKey=null; recovery=null; salt=null; syncState=null; revision++; records=[]; categories=[]; resetForm();
     document.querySelectorAll('#app input').forEach(e=>{if(e.type==='text'||e.type==='search')e.value='';});
     $('duplicateWarning').textContent=''; render(); $('gateMessage').textContent='האפליקציה נעולה'; gate(); locking=false;
   }
@@ -184,19 +196,19 @@
     e.preventDefault(); $('unlockButton').disabled=true;
     try {
       if (!crypto.subtle) throw Error('crypto');
-      const password=$('password').value, raw=localStorage.getItem(vaultKey);
+      const password=$('password').value, raw=localStorage.getItem(vaultKey);storedRaw=raw;
       if(raw!==null){
         const v=JSON.parse(raw); salt=new Uint8Array(v.salt); const k=await derive(password,salt);
         const plain=JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:new Uint8Array(v.iv)},k,new Uint8Array(v.data))));
-        records=plain.records; categories=plain.categories; key=k; recovery=v.recovery || null;
+        records=plain.records; categories=plain.categories; key=k; recovery=v.recovery || null;syncState=plain.sync?validState(plain.sync):baseline(records,categories);if(!plain.sync&&!localStorage.getItem("worktrack_before_sync2"))localStorage.setItem("worktrack_before_sync2",raw);await persist(true);if(failed)throw Error("save");
       }else{
         if(password.length<12 || password!==$('password2').value){$('gateMessage').textContent='יש לבחור לפחות 12 תווים ולהקליד סיסמה זהה פעמיים.';return;}
         salt=crypto.getRandomValues(new Uint8Array(16)); key=await derive(password,salt);
-        records=load(STORAGE_KEY,[]); categories=load(CATEGORY_KEY,defaultCategories);
+        records=load(STORAGE_KEY,[]); categories=load(CATEGORY_KEY,defaultCategories);syncState=baseline(records,categories);
         await persist(); if(failed){key=null;throw Error('save');}
       }
       localStorage.removeItem(STORAGE_KEY); localStorage.removeItem(CATEGORY_KEY);
-      $('gate').hidden=true; $('app').hidden=false; $('gateMessage').textContent=''; render(); lastActivity=0; activity();
+      $('gate').hidden=true; $('app').hidden=false; $('gateMessage').textContent=''; render(); lastActivity=0; activity(); scheduleCloud();
     }catch(err){key=null;records=[];categories=[];$('gateMessage').textContent='לא ניתן לפתוח או לשמור את הנתונים. בדוק את הסיסמה ואת תמיכת הדפדפן בהצפנה.';}
     finally{$('password').value='';$('password2').value='';$('unlockButton').disabled=false;}
   });
@@ -226,7 +238,7 @@
     if(!Array.isArray(p.records)||!Array.isArray(p.categories))throw Error();return p;
   }
   $('recover').onclick=async()=>{
-    try{const v=JSON.parse(localStorage.getItem(vaultKey));if(!v?.recovery)return alert('לא הוגדר מפתח שחזור.');const secret=prompt('הזן מפתח שחזור');if(!secret)return;const p=await decryptVault(v,secret,true);const pw=prompt('בחר סיסמה חדשה, לפחות 12 תווים');if(!pw||pw.length<12||pw!==prompt('הקלד שוב את הסיסמה החדשה'))return alert('הסיסמה לא אושרה.');const ss=crypto.getRandomValues(new Uint8Array(16)),k=await derive(pw,ss),iv=crypto.getRandomValues(new Uint8Array(12)),r=await recoveryWrap(k);const data=await crypto.subtle.encrypt({name:'AES-GCM',iv},k,enc.encode(JSON.stringify(p)));localStorage.setItem(vaultKey,JSON.stringify({version:1,salt:pack(ss),iv:pack(iv),data:pack(data),recovery:r.wrapped}));prompt('שמור את מפתח השחזור החדש:',r.secret);gate();alert('הסיסמה שונתה. צור גיבוי חדש לאחר הכניסה.');}catch{alert('השחזור נכשל. הנתונים הקיימים לא הוחלפו.');}
+    try{const v=JSON.parse(localStorage.getItem(vaultKey));if(!v?.recovery)return alert('לא הוגדר מפתח שחזור.');const secret=prompt('הזן מפתח שחזור');if(!secret)return;const p=await decryptVault(v,secret,true);if(p.sync)return alert("איפוס סיסמה בכספת מסונכרנת דורש תהליך מעבר לכל המכשירים; טרם נתמך בגרסת ניסיון זו.");const pw=prompt('בחר סיסמה חדשה, לפחות 12 תווים');if(!pw||pw.length<12||pw!==prompt('הקלד שוב את הסיסמה החדשה'))return alert('הסיסמה לא אושרה.');const ss=crypto.getRandomValues(new Uint8Array(16)),k=await derive(pw,ss),iv=crypto.getRandomValues(new Uint8Array(12)),r=await recoveryWrap(k);const data=await crypto.subtle.encrypt({name:'AES-GCM',iv},k,enc.encode(JSON.stringify(p)));localStorage.setItem(vaultKey,JSON.stringify({version:1,salt:pack(ss),iv:pack(iv),data:pack(data),recovery:r.wrapped}));prompt('שמור את מפתח השחזור החדש:',r.secret);gate();alert('הסיסמה שונתה. צור גיבוי חדש לאחר הכניסה.');}catch{alert('השחזור נכשל. הנתונים הקיימים לא הוחלפו.');}
   };
   $('restore').onclick=()=>$('backupFile').click();
   $('backupFile').onchange=async e=>{
@@ -293,7 +305,7 @@
   function resetForm() {
     editingId = null;
     $('recordForm').reset();
-    $('recordDate').value = localDate;
+    const t=new Date();$('recordDate').value = `${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}-${String(t.getDate()).padStart(2,'0')}`;
     $('saveButton').textContent = 'שמור רישום';
     $('cancelEdit').hidden = true;
     $('duplicateWarning').style.display = 'none';
@@ -429,18 +441,41 @@
     status('נשמר מקומית — ממתין לגיבוי ענן');clearTimeout(cloudTimer);cloudTimer=setTimeout(uploadCloud,500);
   }
   async function uploadCloud(){
-    if(restoring)return;if(cloudBusy){cloudAgain=true;return;}if(!token||Date.now()>=expires){status('ממתין לגיבוי — יש להתחבר ל-Google');return;}if(!navigator.onLine){status('אין אינטרנט — ממתין לגיבוי');return;}
-    cloudBusy=true;try{
-      await queue;if(failed)throw Error('local');const raw=localStorage.getItem(vaultKey);if(!raw)return;
-      let device=localStorage.getItem(deviceKey);if(!device){device=makeId();localStorage.setItem(deviceKey,device);}
-      if(raw!==lastUploaded){
-      const name='worktrack-'+device+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'-'+makeId()+'.json';
-      status('מגבה לענן...');
-      const boundary='wt'+makeId();const body='--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify({name,parents:['appDataFolder']})+'\r\n--'+boundary+'\r\nContent-Type: application/json\r\n\r\n'+raw+'\r\n--'+boundary+'--\r\n';await api('upload/drive/v3/files?uploadType=multipart',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+boundary},body});lastUploaded=raw;
+    if(restoring||!key||locking)return;if(cloudBusy){cloudAgain=true;return;}
+    if(!token||Date.now()>=expires){status('ממתין לסנכרון — יש להתחבר ל-Google');return;}
+    if(!navigator.onLine){status('אין אינטרנט — ממתין לסנכרון');return;}
+    cloudBusy=true;const k=key;try{
+      await queue;if(failed||key!==k||locking)throw Error('local');
+      const scope=pack(salt).map(b=>b.toString(16).padStart(2,'0')).join('');
+      const prefix='worktrack-sync2-'+scope+'-';
+      const files=(await listBackups()).filter(f=>f.name.startsWith(prefix));
+      let combined={records:[],categories:[]};
+      // Only the latest immutable snapshot per device is needed: it contains all known markers.
+      const latest=new Map();for(const f of files){const m=f.name.slice(prefix.length).match(/^(.+)-seq-(\d+)-[^.]+\.json$/);if(!m)continue;const old=latest.get(m[1]);if(!old||Number(m[2])>old.seq)latest.set(m[1],{f,seq:Number(m[2])});}
+      for(const {f} of latest.values()){
+        const v=await (await api('drive/v3/files/'+encodeURIComponent(f.id)+'?alt=media')).json();
+        if(canonical(v.salt)!==canonical(pack(salt)))throw Error('scope');
+        const plain=JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:new Uint8Array(v.iv)},k,new Uint8Array(v.data))));
+        combined=mergeState(combined,validState(plain.sync));
       }
-      if(raw===localStorage.getItem(vaultKey))status('גיבוי ענן הצליח: '+new Date().toLocaleString('he-IL'));else cloudAgain=true;
-    }catch(e){status('גיבוי לא הושלם — הנתונים נשארו מקומית. נסה להתחבר או לגבות שוב.');}finally{cloudBusy=false;if(cloudAgain){cloudAgain=false;scheduleCloud();}}
+      await queue;if(key!==k||locking||failed||localStorage.getItem(vaultKey)!==storedRaw)throw Error('local');
+      const merged=mergeState(syncState,combined);
+      if(canonical(merged)!==canonical(syncState)){
+        if(editingId||document.activeElement?.matches('#categoryList input')||pendingDuplicate){status('סנכרון ממתין לסיום עריכה');return;}
+        const chosen=$('category').value;syncState=merged;const p=materialize(merged);records=p.records;categories=p.categories;await persist(true);if(failed)throw Error('local');render();if(categories.includes(chosen))$('category').value=chosen;
+      }
+      await queue;if(key!==k||locking||failed)throw Error('local');
+      const raw=localStorage.getItem(vaultKey), stateText=canonical([syncState,recovery]), rev=revision;
+      if(stateText!==lastUploaded){
+        const d=device(), seq=Math.max(Date.now(),(latest.get(d)?.seq||0)+1,Number(localStorage.getItem('worktrack_seq2')||0)+1);localStorage.setItem('worktrack_seq2',String(seq));
+        const name=prefix+d+'-seq-'+seq+'-'+makeId()+'.json';
+        const boundary='wt'+makeId();const body='--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify({name,parents:['appDataFolder']})+'\r\n--'+boundary+'\r\nContent-Type: application/json\r\n\r\n'+raw+'\r\n--'+boundary+'--\r\n';
+        await api('upload/drive/v3/files?uploadType=multipart',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+boundary},body});lastUploaded=stateText;
+      }
+      if(revision===rev)status('סנכרון הצליח: '+new Date().toLocaleString('he-IL'));else cloudAgain=true;
+    }catch(e){status('סנכרון לא הושלם — הנתונים נשארו מקומית. בדוק חיבור או הרשאה.');}finally{cloudBusy=false;if(cloudAgain){cloudAgain=false;scheduleCloud();}}
   }
+  setInterval(()=>{if(key&&!locking&&token&&document.visibilityState==='visible')uploadCloud();},15000);
   $('cloudConnect').onclick=async()=>{try{await connect();await uploadCloud();}catch{status('החיבור ל-Google נכשל או בוטל.');}};
   $('cloudNow').onclick=uploadCloud;
   window.addEventListener('online',()=>{if(token)uploadCloud();});
@@ -450,6 +485,7 @@
     if(!old){if(!confirm('אין כספת מקומית. לשחזר את הגיבוי?'))return;localStorage.setItem(vaultKey,JSON.stringify(v));gate();alert('שוחזר. היכנס עם סיסמת הגיבוי.');return;}
     const localPw=prompt('הזן את הסיסמה של הנתונים המקומיים');if(!localPw)return;
     const lv=JSON.parse(old), local=await decryptVault(lv,localPw,false);
+    if(local.sync||incoming.sync) return alert("בגרסת הסנכרון אין מיזוג ידני לכספת קיימת. השתמש בסנכרון הרגיל.");
     const merged=new Map(local.records.map(r=>[r.id,r]));
     const conflicts=incoming.records.filter(r=>merged.has(r.id)&&JSON.stringify(merged.get(r.id))!==JSON.stringify(r));
     const missing=incoming.records.filter(r=>!merged.has(r.id));
